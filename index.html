@@ -59,6 +59,10 @@ button:disabled{opacity:.45;cursor:default}
 .pl .acts .btn,.pl .acts button{min-height:40px;font-size:14px}
 .pl .acts .go{background:var(--shu);color:#fff;border-color:var(--shu)}
 .pl .acts .ext{font-weight:400}
+.nmf{grid-column:2;display:flex;flex-wrap:wrap;gap:6px;margin-top:6px}
+.nmf input{flex:1 1 180px;font:16px inherit;font-family:inherit;color:var(--ink);background:var(--bg);border:1px solid var(--line);border-radius:10px;padding:0 12px;min-height:44px}
+.nmf button{min-height:44px;font-size:14px}
+.nmf .go{background:var(--shu);color:#fff;border-color:var(--shu)}
 .empty{padding:24px 16px;color:var(--muted)}
 #log{padding:0 0 24px}
 .stats{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;padding:16px}
@@ -147,7 +151,7 @@ footer a{color:inherit}
     </details>
   </section>
 </main>
-<footer>地図・神社仏閣のデータ：© <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> contributors。データは有志が登録したもので、載っていない場所や古い情報もあります。位置情報は、近くの神社仏閣を探すために地図データの検索サービス（Overpass API）へ送られます。</footer>
+<footer>地図・神社仏閣のデータ：© <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> contributors。データは有志が登録したもので、載っていない場所や古い情報もあります。位置情報は、近くの神社仏閣を探すために地図データの検索サービス（Overpass API）へ送られます。日本語名のない場所は、名前を Wikidata から補います（送るのは場所の番号だけです）。</footer>
 <div id="toast" role="status"><span id="tmsg"></span><button type="button" id="tbtn" hidden></button></div>
 
 <script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
@@ -162,6 +166,9 @@ const sectJa=s=>{s=String(s||'').trim();if(!s)return'';const k=s.toLowerCase().r
 const store={get(k,d){try{const v=JSON.parse(localStorage.getItem(k));return v??d}catch{return d}},set(k,v){try{localStorage.setItem(k,JSON.stringify(v))}catch{toast('この端末に保存できませんでした')}}};
 const prefs=Object.assign({kind:'all',rad:1000,small:false,hideDone:false},store.get('yr-prefs',{}));
 let visits=store.get('yr-visits',[]);
+let myNames=store.get('yr-names',{});            // 名称不明の場所に自分でつけた名前（id → 名前）
+const wdNames=store.get('yr-wdnames',{});        // Wikidata から取った名前のキャッシュ（Q番号 → 名前）
+const nameOf=p=>p.name||myNames[p.id]||'名称不明の'+KIND[p.k];
 let pos=null,res=[],last=null,watchId=null,busy=false,hi='',alerted=new Set();
 
 /* ---------- 小物 ---------- */
@@ -246,14 +253,31 @@ async function search(fit){
       const t=e.tags||{},la=e.lat??e.center?.lat,lo=e.lon??e.center?.lon;
       if(la==null||lo==null)return null;
       const id=e.type+'/'+e.id;if(seen.has(id))return null;seen.add(id);
-      const k=kindOf(t);
-      return{id,k,lat:la,lon:lo,name:t['name:ja']||t.name||'',sect:sectJa(t.denomination),wiki:t.wikipedia||'',web:t.website||t['contact:website']||''};
+      const k=kindOf(t),wd=/^Q\d+$/.test(t.wikidata||'')?t.wikidata:'';
+      const name=t['name:ja']||t.name||t['official_name:ja']||t.official_name||t['alt_name:ja']||t.alt_name||t['old_name:ja']||t.old_name||(wd&&wdNames[wd])||'';
+      return{id,k,lat:la,lon:lo,name,en:t['name:en']||'',wd,sect:sectJa(t.denomination),wiki:t.wikipedia||'',web:t.website||t['contact:website']||''};
     }).filter(Boolean);
     last={lat,lon,R,small:prefs.small,t:Date.now()};
     render();
     if(fit)fitView();
+    fillWikidata();
   }catch(e){status('地図データを取得できませんでした。電波の良い場所で、少し待ってからもう一度お試しください。')}
   finally{busy=false;$('locate').disabled=false}
+}
+/* 地図データに日本語名がないとき、Wikidata の日本語名で補う。それもなければ英語名。 */
+async function fillWikidata(){
+  const need=[...new Set(res.filter(p=>!p.name&&p.wd&&!(p.wd in wdNames)).map(p=>p.wd))].slice(0,50);
+  if(need.length){
+    try{
+      const r=await fetch('https://www.wikidata.org/w/api.php?action=wbgetentities&format=json&origin=*&props=labels&languages=ja|en&ids='+need.join('|'));
+      const j=await r.json();
+      for(const q of need){const l=j.entities?.[q]?.labels;wdNames[q]=l?.ja?.value||''}
+      store.set('yr-wdnames',wdNames);
+    }catch{}
+  }
+  let changed=false;
+  for(const p of res){if(!p.name){const n=(p.wd&&wdNames[p.wd])||p.en;if(n){p.name=n;changed=true}}}
+  if(changed)render();
 }
 function fitView(){
   if(!map||!pos)return;
@@ -264,7 +288,7 @@ function fitView(){
 /* ---------- 参拝記録 ---------- */
 const visitsOf=id=>visits.filter(v=>v.id===id);
 function addVisit(p){
-  const v={id:p.id,name:p.name||'名称不明の'+KIND[p.k],k:p.k,lat:p.lat,lon:p.lon,at:new Date().toISOString(),key:Date.now().toString(36)+Math.random().toString(36).slice(2,6)};
+  const v={id:p.id,name:nameOf(p),k:p.k,lat:p.lat,lon:p.lon,at:new Date().toISOString(),key:Date.now().toString(36)+Math.random().toString(36).slice(2,6)};
   visits.push(v);store.set('yr-visits',visits);render();drawLog();
   toast(v.name+'を参拝記録に残しました','取り消す',()=>{visits=visits.filter(x=>x.key!==v.key);store.set('yr-visits',visits);render();drawLog()});
 }
@@ -279,27 +303,59 @@ function render(){
     .sort((a,b)=>a.d-b.d);
   const nj=list.filter(p=>p.k==='jinja').length,nt=list.filter(p=>p.k==='tera').length,nh=list.filter(p=>p.k==='hokora').length;
   status((pos.label||'指定した場所')+(pos.acc?'（誤差 約'+Math.round(pos.acc)+'m）':'')+'から'+fmtD(prefs.rad)+'以内：神社 '+nj+'・お寺 '+nt+(nh?'・祠 '+nh:''));
+  // 名前を入力している最中は一覧を作り直さない（歩きながらの自動更新で入力が消えないように）
+  if(naming&&document.activeElement?.closest?.('.nmf')){drawMarkers(list);nearAlert(list);return}
   const ul=$('list');ul.replaceChildren();
   if(!list.length)ul.append(el('li','empty','この範囲には見つかりませんでした。範囲を広げてみてください。'));
   for(const p of list){
     const vs=visitsOf(p.id),li=el('li','pl '+p.k+(p.id===hi?' hi':''));li.dataset.id=p.id;
     const ic=el('div','ic');ic.innerHTML=icon(p.k);
-    const nm=el('div','nm',p.name||'名称不明の'+KIND[p.k]);nm.setAttribute('role','button');nm.tabIndex=0;
+    const nm=el('div','nm',nameOf(p));nm.setAttribute('role','button');nm.tabIndex=0;
     if(vs.length){const d=el('span','done','参拝 '+vs.length+'回');nm.append(d)}
     const sub=el('div','sub');const b=el('b',null,fmtD(p.d));
-    sub.append(b,document.createTextNode(' '+DIR[Math.round(p.b/45)%8]+' ・ 徒歩約'+Math.max(1,Math.ceil(p.d/80))+'分 ・ '+KIND[p.k]+(p.sect?'（'+p.sect+'）':'')+(vs.length?' ・ 前回 '+ymd(new Date(vs[vs.length-1].at)):'')));
+    const mine=!p.name&&myNames[p.id];
+    sub.append(b,document.createTextNode(' '+DIR[Math.round(p.b/45)%8]+' ・ 徒歩約'+Math.max(1,Math.ceil(p.d/80))+'分 ・ '+KIND[p.k]+(p.sect?'（'+p.sect+'）':'')+(mine?' ・ 自分でつけた名前':'')+(vs.length?' ・ 前回 '+ymd(new Date(vs[vs.length-1].at)):'')));
     const acts=el('div','acts');
     const go=el('a','btn go','徒歩ルート');go.href='https://www.google.com/maps/dir/?api=1&destination='+p.lat+','+p.lon+'&travelmode=walking';go.target='_blank';go.rel='noopener';
     const vb=el('button',null,'参拝した');vb.type='button';vb.onclick=()=>addVisit(p);
     acts.append(go,vb);
+    if(!p.name){  // 名称不明（地図データにも Wikidata にも名前がない）ときだけ
+      const gm=el('a','btn ext','Googleマップで見る');gm.href='https://www.google.com/maps/search/?api=1&query='+p.lat+','+p.lon;gm.target='_blank';gm.rel='noopener';
+      const nb=el('button','ext',mine?'名前を直す':'名前をつける');nb.type='button';nb.onclick=()=>{naming=p.id;render();document.querySelector('.nmf input')?.focus()};
+      acts.append(gm,nb);
+    }
     if(/^ja:/.test(p.wiki)){const w=el('a','btn ext','Wikipedia');w.href='https://ja.wikipedia.org/wiki/'+encodeURIComponent(p.wiki.slice(3));w.target='_blank';w.rel='noopener';acts.append(w)}
     if(/^https:\/\//.test(p.web)){const w=el('a','btn ext','公式サイト');w.href=p.web;w.target='_blank';w.rel='noopener';acts.append(w)}
     const focus=()=>{hi=p.id;if(map){map.setView([p.lat,p.lon],Math.max(map.getZoom(),17));markers[p.id]?.openPopup()}render();window.scrollTo({top:0,behavior:'smooth'})};
     nm.onclick=focus;nm.onkeydown=e=>{if(e.key==='Enter')focus()};
-    li.append(ic,nm,sub,acts);ul.append(li);
+    li.append(ic,nm,sub,acts);
+    if(naming===p.id&&!p.name)li.append(nameForm(p));
+    ul.append(li);
   }
   drawMarkers(list);
   nearAlert(list);
+}
+let naming='';
+function nameForm(p){
+  const f=el('form','nmf'),inp=el('input');
+  inp.value=myNames[p.id]||'';inp.maxLength=60;inp.placeholder='例：○○稲荷神社';inp.setAttribute('aria-label','この場所の名前');inp.enterKeyHint='done';
+  const ok=el('button','go','保存');ok.type='submit';
+  const cancel=el('button',null,'やめる');cancel.type='button';cancel.onclick=()=>{naming='';render()};
+  f.append(inp,ok,cancel);
+  if(myNames[p.id]){const rm=el('button',null,'名前を消す');rm.type='button';rm.onclick=()=>setMyName(p,'');f.append(rm)}
+  f.onsubmit=e=>{e.preventDefault();setMyName(p,inp.value.trim())};
+  return f;
+}
+function setMyName(p,n){
+  const old=nameOf(p);
+  if(n)myNames[p.id]=n;else delete myNames[p.id];
+  store.set('yr-names',myNames);
+  const now=nameOf(p);
+  // この場所の参拝記録の名前もそろえる
+  let ch=false;for(const v of visits){if(v.id===p.id&&v.name===old){v.name=now;ch=true}}
+  if(ch)store.set('yr-visits',visits);
+  naming='';render();drawLog();
+  toast(n?'「'+n+'」と名前をつけました':'名前を消しました');
 }
 let markers={};
 function drawMarkers(list){
@@ -308,7 +364,7 @@ function drawMarkers(list){
   for(const p of list){
     const done=visitsOf(p.id).length>0,col=p.k==='tera'?'#7a5c2e':p.k==='hokora'?'#8a7d75':'#c53d1f';
     const m=L.circleMarker([p.lat,p.lon],{radius:p.id===hi?11:8,color:'#fff',weight:2,fillColor:col,fillOpacity:done?.45:1}).addTo(layer);
-    const box=el('div');box.append(el('b',null,p.name||'名称不明の'+KIND[p.k]),el('br'),document.createTextNode(KIND[p.k]+' ・ '+fmtD(p.d)+(done?' ・ 参拝済み':'')));
+    const box=el('div');box.append(el('b',null,nameOf(p)),el('br'),document.createTextNode(KIND[p.k]+' ・ '+fmtD(p.d)+(done?' ・ 参拝済み':'')));
     m.bindPopup(box);
     m.on('click',()=>{hi=p.id;const li=document.querySelector('.pl[data-id="'+CSS.escape(p.id)+'"]');document.querySelectorAll('.pl.hi').forEach(x=>x.classList.remove('hi'));if(li){li.classList.add('hi');li.scrollIntoView({behavior:'smooth',block:'center'})}});
     markers[p.id]=m;
@@ -320,7 +376,7 @@ function nearAlert(list){
   if(watchId==null){bn.hidden=true;return}
   const p=list.find(x=>x.d<=80&&!visitsOf(x.id).length);
   if(!p){bn.hidden=true;return}
-  bn.hidden=false;bn.textContent='すぐ近く（約'+fmtD(p.d)+'）に「'+(p.name||'名称不明の'+KIND[p.k])+'」があります';
+  bn.hidden=false;bn.textContent='すぐ近く（約'+fmtD(p.d)+'）に「'+nameOf(p)+'」があります';
   if(!alerted.has(p.id)){alerted.add(p.id);try{navigator.vibrate&&navigator.vibrate([120,80,120])}catch{}}
 }
 function drawLog(){
@@ -382,13 +438,14 @@ document.querySelector('.tabs').onclick=e=>{
   if(b.dataset.tab==='near'&&map)setTimeout(()=>map.invalidateSize(),50);
   drawLog();
 };
-$('exp').onclick=async()=>{try{await navigator.clipboard.writeText(JSON.stringify({app:'yorimichi',v:1,visits}));toast('記録をコピーしました（'+visits.length+'件）')}catch{$('impTxt').value=JSON.stringify({app:'yorimichi',v:1,visits});toast('コピーできなかったので、下の欄に表示しました')}};
+$('exp').onclick=async()=>{const s=JSON.stringify({app:'yorimichi',v:1,visits,names:myNames});try{await navigator.clipboard.writeText(s);toast('記録をコピーしました（'+visits.length+'件）')}catch{$('impTxt').value=s;toast('コピーできなかったので、下の欄に表示しました')}};
 $('imp').onclick=()=>{
   try{
     const j=JSON.parse($('impTxt').value),arr=Array.isArray(j)?j:j.visits;
     if(!Array.isArray(arr))throw 0;
     const have=new Set(visits.map(v=>v.key));let n=0;
     for(const v of arr){if(v&&v.id&&v.at&&typeof v.lat==='number'&&typeof v.lon==='number'){const x={id:String(v.id),name:String(v.name||'名称不明'),k:['jinja','tera','hokora'].includes(v.k)?v.k:'jinja',lat:v.lat,lon:v.lon,at:String(v.at),key:String(v.key||Math.random().toString(36).slice(2))};if(!have.has(x.key)){visits.push(x);have.add(x.key);n++}}}
+    if(j&&j.names&&typeof j.names==='object'){for(const[id,n]of Object.entries(j.names)){if(typeof n==='string'&&n.trim()&&!myNames[id])myNames[id]=n.trim().slice(0,60)}store.set('yr-names',myNames)}
     store.set('yr-visits',visits);drawLog();render();$('impTxt').value='';toast(n+'件の記録を読み込みました');
   }catch{toast('読み込めませんでした。コピーした記録をそのまま貼り付けてください')}
 };
