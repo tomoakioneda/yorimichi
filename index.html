@@ -1,0 +1,405 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>寄り道参拝</title>
+<meta name="description" content="ウォーキング中に、現在地の近くにある神社とお寺を距離順に表示し、徒歩ルートと参拝記録を残せるアプリ。">
+<meta name="theme-color" content="#c53d1f">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon-192.png">
+<link rel="apple-touch-icon" href="icon-180.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="寄り道参拝">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Zen+Kaku+Gothic+New:wght@700;900&family=Noto+Sans+JP:wght@400;700&display=swap">
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#ffffff,#141010);--ink:light-dark(#1f1714,#f1e9e4);--muted:light-dark(#6b5d56,#b3a59d);--shu:#c53d1f;--shu2:light-dark(#fbeae4,#3a1a12);--tera:light-dark(#5b4a2e,#d6c08f);--tera2:light-dark(#f2ede2,#2b2517);--line:light-dark(#e8ddd7,#3a302b);--ok:light-dark(#2f6b3a,#8fd49b)}
+*{box-sizing:border-box;min-width:0}
+html,body{margin:0}
+body{background:var(--bg);color:var(--ink);font:16px/1.55 "Noto Sans JP",system-ui,sans-serif;overflow-x:clip;padding-bottom:env(safe-area-inset-bottom)}
+h1,h2{font-family:"Zen Kaku Gothic New","Noto Sans JP",sans-serif;font-weight:900;line-height:1.1;margin:0}
+header{background:var(--shu);color:#fff;padding:calc(12px + env(safe-area-inset-top)) 16px 12px;position:sticky;top:0;z-index:1000}
+.top{display:flex;align-items:center;gap:10px;max-width:760px;margin:0 auto}
+.top h1{flex:1;font-size:28px;display:flex;align-items:center;gap:8px}
+.top h1 svg{width:30px;height:30px;flex:none}
+#locate{background:#fff;color:var(--shu);border:0;font-weight:900}
+#status{max-width:760px;margin:6px auto 0;font-size:14px;color:#ffe5dc;min-height:1.4em}
+.tabs{display:flex;max-width:760px;margin:10px auto 0;gap:6px}
+.tabs button{flex:1;background:rgb(255 255 255/.15);color:#fff;border:0;min-height:40px;font-size:15px}
+.tabs button[aria-pressed=true]{background:#fff;color:var(--shu)}
+main{max-width:760px;margin:0 auto;padding:0 0 32px}
+button,.btn{font:700 15px/1.2 inherit;font-family:inherit;min-height:44px;padding:0 14px;border-radius:10px;border:1px solid var(--line);background:var(--bg);color:var(--ink);cursor:pointer;display:inline-flex;align-items:center;justify-content:center;gap:6px;text-decoration:none}
+button:disabled{opacity:.45;cursor:default}
+:focus-visible{outline:3px solid #f5b400;outline-offset:2px}
+#map{height:42vh;min-height:240px;max-height:460px;background:var(--shu2)}
+.ctrl{padding:12px 16px;display:grid;gap:10px;border-bottom:1px solid var(--line)}
+.seg{display:flex;gap:6px;flex-wrap:wrap}
+.seg button{flex:1;min-height:40px;font-size:14px;border-radius:99px}
+.seg button[aria-pressed=true]{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+.sws{display:flex;flex-wrap:wrap;gap:6px 16px;font-size:14px}
+.sws label{display:flex;align-items:center;gap:6px;min-height:36px}
+.sws input{width:20px;height:20px;accent-color:var(--shu)}
+#place{display:flex;gap:6px}
+#place input{flex:1;font:16px inherit;font-family:inherit;color:var(--ink);background:var(--bg);border:1px solid var(--line);border-radius:10px;padding:0 12px;min-height:44px}
+#near-banner{margin:10px 16px 0;padding:12px 14px;border-radius:12px;background:var(--shu);color:#fff;font-weight:700}
+#list,#logl{list-style:none;margin:0;padding:0}
+.pl{display:grid;grid-template-columns:40px minmax(0,1fr);gap:4px 12px;padding:12px 16px;border-bottom:1px solid var(--line)}
+.pl.hi{background:var(--shu2)}
+.pl .ic{grid-row:span 2;width:40px;height:40px;border-radius:10px;display:grid;place-items:center;background:var(--shu2);color:var(--shu)}
+.pl.tera .ic{background:var(--tera2);color:var(--tera)}
+.pl.hokora .ic{background:var(--line);color:var(--muted)}
+.pl .ic svg{width:26px;height:26px}
+.pl .nm{font-size:18px;font-weight:700;line-height:1.3;cursor:pointer}
+.pl .sub{font-size:14px;color:var(--muted)}
+.pl .sub b{color:var(--ink);font-size:16px}
+.pl .done{display:inline-block;font-size:12px;font-weight:700;color:#fff;background:var(--ok);border-radius:6px;padding:1px 7px;margin-left:6px;vertical-align:2px}
+.pl .acts{grid-column:2;display:flex;flex-wrap:wrap;gap:6px;margin-top:4px}
+.pl .acts .btn,.pl .acts button{min-height:40px;font-size:14px}
+.pl .acts .go{background:var(--shu);color:#fff;border-color:var(--shu)}
+.pl .acts .ext{font-weight:400}
+.empty{padding:24px 16px;color:var(--muted)}
+#log{padding:0 0 24px}
+.stats{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;padding:16px}
+.stats div{background:var(--shu2);border-radius:12px;padding:10px;text-align:center}
+.stats b{display:block;font:900 30px/1.1 "Zen Kaku Gothic New",sans-serif;color:var(--shu)}
+.stats span{font-size:13px;color:var(--muted)}
+.day{padding:14px 16px 4px;font-weight:700;font-size:15px;color:var(--muted)}
+.lg{display:flex;align-items:center;gap:10px;padding:8px 16px;border-bottom:1px solid var(--line)}
+.lg .t{font-size:14px;color:var(--muted);flex:none;width:44px}
+.lg .n{flex:1;font-weight:700}
+.lg .n small{display:block;font-weight:400;color:var(--muted);font-size:13px}
+.lg button{min-height:40px;font-size:13px;padding:0 10px}
+details{margin:16px;font-size:14px}
+details textarea{width:100%;min-height:90px;font:14px/1.4 monospace;color:var(--ink);background:var(--bg);border:1px solid var(--line);border-radius:10px;padding:8px;margin:8px 0}
+details .row{display:flex;gap:8px;flex-wrap:wrap}
+#toast{position:fixed;left:50%;bottom:calc(20px + env(safe-area-inset-bottom));transform:translateX(-50%);background:var(--ink);color:var(--bg);padding:10px 14px;border-radius:12px;font-size:14px;display:flex;gap:10px;align-items:center;opacity:0;pointer-events:none;transition:opacity .2s;z-index:2000;max-width:92vw}
+#toast.show{opacity:1;pointer-events:auto}
+#toast button{min-height:36px;background:transparent;color:var(--bg);border-color:var(--bg)}
+footer{font-size:12px;color:var(--muted);padding:12px 16px 24px;max-width:760px;margin:0 auto}
+footer a{color:inherit}
+.leaflet-popup-content{font:14px/1.5 "Noto Sans JP",sans-serif}
+.leaflet-popup-content b{font-size:15px}
+[hidden]{display:none!important}
+@media(prefers-reduced-motion:reduce){*{transition:none!important}}
+</style>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <symbol id="i-jinja" viewBox="0 0 32 32"><path fill="currentColor" d="M2 6.5c5 1.2 23 1.2 28 0V10c-1.3.3-2.6.5-4 .6V12h-2v-1.3c-2.5.2-5.3.3-8 .3s-5.5-.1-8-.3V12H6v-1.4c-1.4-.1-2.7-.3-4-.6zM5 13h22v3h-3v13h-3V16H11v13H8V16H5z"/></symbol>
+  <symbol id="i-tera" viewBox="0 0 32 32"><path fill="currentColor" d="M16 2l2 3c3 3.6 7 5.6 12 6v2.5H2V11c5-.4 9-2.4 12-6zM6 15h20v2h-2v10h3v3H5v-3h3V17H6zm5 2v10h3V17zm7 0v10h3V17z"/></symbol>
+  <symbol id="i-hokora" viewBox="0 0 32 32"><path fill="currentColor" d="M16 5l12 8v3h-3v11H7V16H4v-3zm-4 12v10h8V17z"/></symbol>
+</svg>
+<header>
+  <div class="top">
+    <h1><svg aria-hidden="true"><use href="#i-jinja"/></svg>寄り道参拝</h1>
+    <button type="button" id="locate">現在地で探す</button>
+  </div>
+  <p id="status">「現在地で探す」を押すと、近くの神社とお寺を表示します。</p>
+  <nav class="tabs" aria-label="画面">
+    <button type="button" data-tab="near" aria-pressed="true">近く</button>
+    <button type="button" data-tab="log" aria-pressed="false">参拝記録 <span id="logN"></span></button>
+  </nav>
+</header>
+<main>
+  <section id="near">
+    <div id="map" role="region" aria-label="地図"></div>
+    <div class="ctrl">
+      <div class="seg" id="kind" role="group" aria-label="種類">
+        <button type="button" data-v="all">すべて</button>
+        <button type="button" data-v="jinja">神社</button>
+        <button type="button" data-v="tera">お寺</button>
+      </div>
+      <div class="seg" id="rad" role="group" aria-label="範囲">
+        <button type="button" data-v="500">500m</button>
+        <button type="button" data-v="1000">1km</button>
+        <button type="button" data-v="2000">2km</button>
+        <button type="button" data-v="3000">3km</button>
+      </div>
+      <div class="sws">
+        <label><input type="checkbox" id="watch">歩きながら自動更新</label>
+        <label><input type="checkbox" id="small">小さな祠も表示</label>
+        <label><input type="checkbox" id="hideDone">参拝済みを隠す</label>
+      </div>
+      <form id="place">
+        <input id="q" name="q" autocomplete="off" enterkeyhint="search" placeholder="駅名や地名で探す（GPSが使えないとき）">
+        <button type="submit">探す</button>
+      </form>
+    </div>
+    <div id="near-banner" hidden></div>
+    <ul id="list"></ul>
+  </section>
+
+  <section id="log" hidden>
+    <div class="stats">
+      <div><b id="stTotal">0</b><span>参拝した回数</span></div>
+      <div><b id="stPlaces">0</b><span>参拝した場所</span></div>
+      <div><b id="stMonth">0</b><span>今月の参拝</span></div>
+    </div>
+    <ul id="logl"></ul>
+    <details>
+      <summary>記録のバックアップ</summary>
+      <p>記録はこのスマホのブラウザにだけ保存されます。機種変更の前などに「記録をコピー」してメモなどに保存し、新しい端末で「読み込む」に貼り付けてください。</p>
+      <div class="row"><button type="button" id="exp">記録をコピー</button></div>
+      <textarea id="impTxt" aria-label="読み込む記録" placeholder="コピーした記録をここに貼り付け"></textarea>
+      <div class="row"><button type="button" id="imp">読み込む</button></div>
+    </details>
+  </section>
+</main>
+<footer>地図・神社仏閣のデータ：© <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> contributors。データは有志が登録したもので、載っていない場所や古い情報もあります。位置情報は、近くの神社仏閣を探すために地図データの検索サービス（Overpass API）へ送られます。</footer>
+<div id="toast" role="status"><span id="tmsg"></span><button type="button" id="tbtn" hidden></button></div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
+<script>
+{
+const $=id=>document.getElementById(id);
+const OVERPASS=['https://overpass-api.de/api/interpreter','https://overpass.kumi.systems/api/interpreter'];
+const KIND={jinja:'神社',tera:'お寺',hokora:'祠'};
+const DIR=['北','北東','東','南東','南','南西','西','北西'];
+const SECT={inari:'稲荷',hachiman:'八幡',tenjin:'天神',kumano:'熊野',shinmei:'神明',hie:'日吉',hikawa:'氷川',suwa:'諏訪',kasuga:'春日',sengen:'浅間',asama:'浅間',jodo_shinshu:'浄土真宗',jodo_shu:'浄土宗',jodo:'浄土宗',pure_land:'浄土宗',nichiren:'日蓮宗',soto:'曹洞宗',rinzai:'臨済宗',obaku:'黄檗宗',zen:'禅宗',shingon:'真言宗',tendai:'天台宗',ji_shu:'時宗',yuzu_nembutsu:'融通念仏宗',kegon:'華厳宗',hosso:'法相宗',ritsu:'律宗'};
+const sectJa=s=>{s=String(s||'').trim();if(!s)return'';const k=s.toLowerCase().replace(/[\s-]+/g,'_');return SECT[k]||(/[^\x00-\x7f]/.test(s)?s:'')};
+const store={get(k,d){try{const v=JSON.parse(localStorage.getItem(k));return v??d}catch{return d}},set(k,v){try{localStorage.setItem(k,JSON.stringify(v))}catch{toast('この端末に保存できませんでした')}}};
+const prefs=Object.assign({kind:'all',rad:1000,small:false,hideDone:false},store.get('yr-prefs',{}));
+let visits=store.get('yr-visits',[]);
+let pos=null,res=[],last=null,watchId=null,busy=false,hi='',alerted=new Set();
+
+/* ---------- 小物 ---------- */
+function toast(msg,btn,fn){
+  $('tmsg').textContent=msg;const b=$('tbtn');b.hidden=!btn;
+  if(btn){b.textContent=btn;b.onclick=()=>{fn();$('toast').classList.remove('show')}}
+  $('toast').classList.add('show');clearTimeout(toast.h);toast.h=setTimeout(()=>$('toast').classList.remove('show'),btn?6000:2600);
+}
+const status=s=>{$('status').textContent=s};
+function dist(a,b,c,d){const R=6371000,r=x=>x*Math.PI/180,dl=r(c-a),dn=r(d-b),h=Math.sin(dl/2)**2+Math.cos(r(a))*Math.cos(r(c))*Math.sin(dn/2)**2;return 2*R*Math.asin(Math.sqrt(h))}
+function bearing(a,b,c,d){const r=x=>x*Math.PI/180,y=Math.sin(r(d-b))*Math.cos(r(c)),x=Math.cos(r(a))*Math.sin(r(c))-Math.sin(r(a))*Math.cos(r(c))*Math.cos(r(d-b));return(Math.atan2(y,x)*180/Math.PI+360)%360}
+const fmtD=m=>m<1000?Math.round(m/10)*10+'m':(m/1000).toFixed(1)+'km';
+const ymd=d=>d.getFullYear()+'/'+String(d.getMonth()+1).padStart(2,'0')+'/'+String(d.getDate()).padStart(2,'0');
+const hm=d=>String(d.getHours()).padStart(2,'0')+':'+String(d.getMinutes()).padStart(2,'0');
+const icon=k=>'<svg aria-hidden="true"><use href="#i-'+(k==='tera'?'tera':k==='hokora'?'hokora':'jinja')+'"/></svg>';
+function el(tag,cls,txt){const e=document.createElement(tag);if(cls)e.className=cls;if(txt!=null)e.textContent=txt;return e}
+
+/* ---------- 地図 ---------- */
+let map=null,layer=null,meDot=null,meCirc=null;
+if(window.L){
+  map=L.map('map',{zoomControl:false,attributionControl:true}).setView([35.6812,139.7671],15);
+  L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png',{maxZoom:19,attribution:'&copy; OpenStreetMap contributors'}).addTo(map);
+  layer=L.layerGroup().addTo(map);
+}else{$('map').hidden=true}
+function drawMe(){
+  if(!map||!pos)return;
+  const ll=[pos.lat,pos.lon];
+  if(!meDot){meCirc=L.circle(ll,{radius:prefs.rad,color:'#c53d1f',weight:1,fillOpacity:.05,interactive:false}).addTo(map);meDot=L.circleMarker(ll,{radius:8,color:'#fff',weight:3,fillColor:'#2563eb',fillOpacity:1}).addTo(map)}
+  else{meDot.setLatLng(ll);meCirc.setLatLng(ll)}
+  meCirc.setRadius(prefs.rad);
+}
+
+/* ---------- 位置 ---------- */
+function locate(){
+  if(!navigator.geolocation){status('この端末では現在地が使えません。駅名や地名で探してください。');return}
+  status('現在地を取得しています…');
+  navigator.geolocation.getCurrentPosition(p=>{setPos(p.coords.latitude,p.coords.longitude,p.coords.accuracy,'現在地');search(true)},
+    e=>status(e.code===1?'位置情報の利用が許可されていません。スマホの設定でブラウザの位置情報を許可するか、地名で探してください。':'現在地を取得できませんでした。少し待ってもう一度押すか、地名で探してください。'),
+    {enableHighAccuracy:true,timeout:15000,maximumAge:20000});
+}
+function setPos(lat,lon,acc,label){pos={lat,lon,acc,label};drawMe()}
+function startWatch(){
+  if(!navigator.geolocation)return;
+  stopWatch();
+  watchId=navigator.geolocation.watchPosition(p=>{
+    setPos(p.coords.latitude,p.coords.longitude,p.coords.accuracy,'現在地');
+    if(map&&prefs.follow!==false)map.panTo([pos.lat,pos.lon],{animate:true});
+    const moved=last?dist(last.lat,last.lon,pos.lat,pos.lon):Infinity;
+    if(!last||(moved>Math.max(250,prefs.rad*0.35)&&Date.now()-last.t>45000))search(false);
+    else render();
+  },()=>{},{enableHighAccuracy:true,maximumAge:10000,timeout:30000});
+}
+function stopWatch(){if(watchId!=null)navigator.geolocation.clearWatch(watchId);watchId=null}
+
+/* ---------- 地図データの検索 ---------- */
+async function overpass(q){
+  let err;
+  for(const u of OVERPASS){
+    const ctrl=new AbortController(),t=setTimeout(()=>ctrl.abort(),30000);
+    try{
+      const r=await fetch(u,{method:'POST',body:'data='+encodeURIComponent(q),headers:{'Content-Type':'application/x-www-form-urlencoded'},signal:ctrl.signal});
+      if(!r.ok)throw new Error('HTTP '+r.status);
+      return await r.json();
+    }catch(e){err=e}finally{clearTimeout(t)}
+  }
+  throw err;
+}
+function kindOf(t){
+  if(t.historic==='wayside_shrine'&&t.amenity!=='place_of_worship')return'hokora';
+  if(t.religion==='buddhist')return'tera';
+  return'jinja';
+}
+async function search(fit){
+  if(!pos||busy)return;
+  busy=true;$('locate').disabled=true;
+  const R=Math.max(prefs.rad,1000),{lat,lon}=pos,a='(around:'+R+','+lat.toFixed(5)+','+lon.toFixed(5)+')';
+  const q='[out:json][timeout:25];(nwr["amenity"="place_of_worship"]["religion"="shinto"]'+a+';nwr["amenity"="place_of_worship"]["religion"="buddhist"]'+a+';'+(prefs.small?'nwr["historic"="wayside_shrine"]'+a+';':'')+');out center tags;';
+  status((pos.label||'指定した場所')+'の近くを探しています…');
+  try{
+    const j=await overpass(q),seen=new Set();
+    res=(j.elements||[]).map(e=>{
+      const t=e.tags||{},la=e.lat??e.center?.lat,lo=e.lon??e.center?.lon;
+      if(la==null||lo==null)return null;
+      const id=e.type+'/'+e.id;if(seen.has(id))return null;seen.add(id);
+      const k=kindOf(t);
+      return{id,k,lat:la,lon:lo,name:t['name:ja']||t.name||'',sect:sectJa(t.denomination),wiki:t.wikipedia||'',web:t.website||t['contact:website']||''};
+    }).filter(Boolean);
+    last={lat,lon,R,small:prefs.small,t:Date.now()};
+    render();
+    if(fit)fitView();
+  }catch(e){status('地図データを取得できませんでした。電波の良い場所で、少し待ってからもう一度お試しください。')}
+  finally{busy=false;$('locate').disabled=false}
+}
+function fitView(){
+  if(!map||!pos)return;
+  const c=L.latLng(pos.lat,pos.lon);
+  map.fitBounds(c.toBounds(prefs.rad*2),{padding:[10,10]});
+}
+
+/* ---------- 参拝記録 ---------- */
+const visitsOf=id=>visits.filter(v=>v.id===id);
+function addVisit(p){
+  const v={id:p.id,name:p.name||'名称不明の'+KIND[p.k],k:p.k,lat:p.lat,lon:p.lon,at:new Date().toISOString(),key:Date.now().toString(36)+Math.random().toString(36).slice(2,6)};
+  visits.push(v);store.set('yr-visits',visits);render();drawLog();
+  toast(v.name+'を参拝記録に残しました','取り消す',()=>{visits=visits.filter(x=>x.key!==v.key);store.set('yr-visits',visits);render();drawLog()});
+}
+
+/* ---------- 表示 ---------- */
+function render(){
+  if(!pos){return}
+  const list=res.map(p=>({...p,d:dist(pos.lat,pos.lon,p.lat,p.lon),b:bearing(pos.lat,pos.lon,p.lat,p.lon)}))
+    .filter(p=>p.d<=prefs.rad)
+    .filter(p=>prefs.kind==='all'||p.k===prefs.kind||(p.k==='hokora'&&prefs.small&&prefs.kind==='jinja'))
+    .filter(p=>!prefs.hideDone||!visitsOf(p.id).length)
+    .sort((a,b)=>a.d-b.d);
+  const nj=list.filter(p=>p.k==='jinja').length,nt=list.filter(p=>p.k==='tera').length,nh=list.filter(p=>p.k==='hokora').length;
+  status((pos.label||'指定した場所')+(pos.acc?'（誤差 約'+Math.round(pos.acc)+'m）':'')+'から'+fmtD(prefs.rad)+'以内：神社 '+nj+'・お寺 '+nt+(nh?'・祠 '+nh:''));
+  const ul=$('list');ul.replaceChildren();
+  if(!list.length)ul.append(el('li','empty','この範囲には見つかりませんでした。範囲を広げてみてください。'));
+  for(const p of list){
+    const vs=visitsOf(p.id),li=el('li','pl '+p.k+(p.id===hi?' hi':''));li.dataset.id=p.id;
+    const ic=el('div','ic');ic.innerHTML=icon(p.k);
+    const nm=el('div','nm',p.name||'名称不明の'+KIND[p.k]);nm.setAttribute('role','button');nm.tabIndex=0;
+    if(vs.length){const d=el('span','done','参拝 '+vs.length+'回');nm.append(d)}
+    const sub=el('div','sub');const b=el('b',null,fmtD(p.d));
+    sub.append(b,document.createTextNode(' '+DIR[Math.round(p.b/45)%8]+' ・ 徒歩約'+Math.max(1,Math.ceil(p.d/80))+'分 ・ '+KIND[p.k]+(p.sect?'（'+p.sect+'）':'')+(vs.length?' ・ 前回 '+ymd(new Date(vs[vs.length-1].at)):'')));
+    const acts=el('div','acts');
+    const go=el('a','btn go','徒歩ルート');go.href='https://www.google.com/maps/dir/?api=1&destination='+p.lat+','+p.lon+'&travelmode=walking';go.target='_blank';go.rel='noopener';
+    const vb=el('button',null,'参拝した');vb.type='button';vb.onclick=()=>addVisit(p);
+    acts.append(go,vb);
+    if(/^ja:/.test(p.wiki)){const w=el('a','btn ext','Wikipedia');w.href='https://ja.wikipedia.org/wiki/'+encodeURIComponent(p.wiki.slice(3));w.target='_blank';w.rel='noopener';acts.append(w)}
+    if(/^https:\/\//.test(p.web)){const w=el('a','btn ext','公式サイト');w.href=p.web;w.target='_blank';w.rel='noopener';acts.append(w)}
+    const focus=()=>{hi=p.id;if(map){map.setView([p.lat,p.lon],Math.max(map.getZoom(),17));markers[p.id]?.openPopup()}render();window.scrollTo({top:0,behavior:'smooth'})};
+    nm.onclick=focus;nm.onkeydown=e=>{if(e.key==='Enter')focus()};
+    li.append(ic,nm,sub,acts);ul.append(li);
+  }
+  drawMarkers(list);
+  nearAlert(list);
+}
+let markers={};
+function drawMarkers(list){
+  if(!map)return;
+  layer.clearLayers();markers={};
+  for(const p of list){
+    const done=visitsOf(p.id).length>0,col=p.k==='tera'?'#7a5c2e':p.k==='hokora'?'#8a7d75':'#c53d1f';
+    const m=L.circleMarker([p.lat,p.lon],{radius:p.id===hi?11:8,color:'#fff',weight:2,fillColor:col,fillOpacity:done?.45:1}).addTo(layer);
+    const box=el('div');box.append(el('b',null,p.name||'名称不明の'+KIND[p.k]),el('br'),document.createTextNode(KIND[p.k]+' ・ '+fmtD(p.d)+(done?' ・ 参拝済み':'')));
+    m.bindPopup(box);
+    m.on('click',()=>{hi=p.id;const li=document.querySelector('.pl[data-id="'+CSS.escape(p.id)+'"]');document.querySelectorAll('.pl.hi').forEach(x=>x.classList.remove('hi'));if(li){li.classList.add('hi');li.scrollIntoView({behavior:'smooth',block:'center'})}});
+    markers[p.id]=m;
+  }
+  drawMe();
+}
+function nearAlert(list){
+  const bn=$('near-banner');
+  if(watchId==null){bn.hidden=true;return}
+  const p=list.find(x=>x.d<=80&&!visitsOf(x.id).length);
+  if(!p){bn.hidden=true;return}
+  bn.hidden=false;bn.textContent='すぐ近く（約'+fmtD(p.d)+'）に「'+(p.name||'名称不明の'+KIND[p.k])+'」があります';
+  if(!alerted.has(p.id)){alerted.add(p.id);try{navigator.vibrate&&navigator.vibrate([120,80,120])}catch{}}
+}
+function drawLog(){
+  const vs=visits.slice().sort((a,b)=>b.at<a.at?-1:1),now=new Date();
+  $('logN').textContent=visits.length?'（'+visits.length+'）':'';
+  $('stTotal').textContent=visits.length;
+  $('stPlaces').textContent=new Set(visits.map(v=>v.id)).size;
+  $('stMonth').textContent=visits.filter(v=>{const d=new Date(v.at);return d.getFullYear()===now.getFullYear()&&d.getMonth()===now.getMonth()}).length;
+  const ul=$('logl');ul.replaceChildren();
+  if(!vs.length){ul.append(el('li','empty','まだ記録はありません。近くの一覧で「参拝した」を押すと、ここに残ります。'));return}
+  let cur='';
+  for(const v of vs){
+    const d=new Date(v.at),day=ymd(d)+'（'+'日月火水木金土'[d.getDay()]+'）';
+    if(day!==cur){cur=day;ul.append(el('li','day',day))}
+    const li=el('li','lg');
+    const n=el('div','n',v.name);n.append(el('small',null,KIND[v.k]||''));
+    const a=el('a','btn','地図');a.href='https://www.google.com/maps/search/?api=1&query='+v.lat+','+v.lon;a.target='_blank';a.rel='noopener';a.style.minHeight='40px';a.style.fontSize='13px';
+    const del=el('button',null,'削除');del.type='button';
+    del.onclick=()=>{
+      if(!del.dataset.sure){del.dataset.sure='1';del.textContent='本当に削除';setTimeout(()=>{if(del.isConnected){delete del.dataset.sure;del.textContent='削除'}},3000);return}
+      visits=visits.filter(x=>x.key!==v.key);store.set('yr-visits',visits);drawLog();render();
+    };
+    li.append(el('span','t',hm(d)),n,a,del);ul.append(li);
+  }
+}
+function syncCtrls(){
+  document.querySelectorAll('#kind button').forEach(b=>b.setAttribute('aria-pressed',b.dataset.v===prefs.kind));
+  document.querySelectorAll('#rad button').forEach(b=>b.setAttribute('aria-pressed',+b.dataset.v===prefs.rad));
+  $('small').checked=prefs.small;$('hideDone').checked=prefs.hideDone;
+}
+const savePrefs=()=>store.set('yr-prefs',{kind:prefs.kind,rad:prefs.rad,small:prefs.small,hideDone:prefs.hideDone});
+
+/* ---------- 操作 ---------- */
+$('locate').onclick=locate;
+$('kind').onclick=e=>{const b=e.target.closest('button');if(!b)return;prefs.kind=b.dataset.v;savePrefs();syncCtrls();render()};
+$('rad').onclick=e=>{const b=e.target.closest('button');if(!b)return;prefs.rad=+b.dataset.v;savePrefs();syncCtrls();drawMe();
+  if(pos&&(!last||prefs.rad>last.R))search(true);else{render();fitView()}};
+$('small').onchange=()=>{prefs.small=$('small').checked;savePrefs();if(pos)search(false)};
+$('hideDone').onchange=()=>{prefs.hideDone=$('hideDone').checked;savePrefs();render()};
+$('watch').onchange=()=>{
+  if($('watch').checked){if(!navigator.geolocation){$('watch').checked=false;status('この端末では現在地が使えません。');return}startWatch();toast('歩きながら自動で更新します。画面を消すと止まります')}
+  else{stopWatch();$('near-banner').hidden=true}
+};
+$('place').onsubmit=async e=>{
+  e.preventDefault();const q=$('q').value.trim();if(!q)return;
+  status('「'+q+'」を探しています…');
+  try{
+    const r=await fetch('https://nominatim.openstreetmap.org/search?format=jsonv2&limit=1&countrycodes=jp&accept-language=ja&q='+encodeURIComponent(q));
+    const j=await r.json();
+    if(!j.length){status('「'+q+'」が見つかりませんでした。別の書き方でお試しください。');return}
+    if($('watch').checked){$('watch').checked=false;stopWatch()}
+    setPos(+j[0].lat,+j[0].lon,0,q);$('q').blur();search(true);
+  }catch{status('場所を検索できませんでした。電波の良い場所でお試しください。')}
+};
+document.querySelector('.tabs').onclick=e=>{
+  const b=e.target.closest('button');if(!b)return;
+  document.querySelectorAll('.tabs button').forEach(x=>x.setAttribute('aria-pressed',x===b));
+  $('near').hidden=b.dataset.tab!=='near';$('log').hidden=b.dataset.tab!=='log';
+  if(b.dataset.tab==='near'&&map)setTimeout(()=>map.invalidateSize(),50);
+  drawLog();
+};
+$('exp').onclick=async()=>{try{await navigator.clipboard.writeText(JSON.stringify({app:'yorimichi',v:1,visits}));toast('記録をコピーしました（'+visits.length+'件）')}catch{$('impTxt').value=JSON.stringify({app:'yorimichi',v:1,visits});toast('コピーできなかったので、下の欄に表示しました')}};
+$('imp').onclick=()=>{
+  try{
+    const j=JSON.parse($('impTxt').value),arr=Array.isArray(j)?j:j.visits;
+    if(!Array.isArray(arr))throw 0;
+    const have=new Set(visits.map(v=>v.key));let n=0;
+    for(const v of arr){if(v&&v.id&&v.at&&typeof v.lat==='number'&&typeof v.lon==='number'){const x={id:String(v.id),name:String(v.name||'名称不明'),k:['jinja','tera','hokora'].includes(v.k)?v.k:'jinja',lat:v.lat,lon:v.lon,at:String(v.at),key:String(v.key||Math.random().toString(36).slice(2))};if(!have.has(x.key)){visits.push(x);have.add(x.key);n++}}}
+    store.set('yr-visits',visits);drawLog();render();$('impTxt').value='';toast(n+'件の記録を読み込みました');
+  }catch{toast('読み込めませんでした。コピーした記録をそのまま貼り付けてください')}
+};
+
+/* ---------- 起動 ---------- */
+syncCtrls();drawLog();
+const u=new URLSearchParams(location.search);
+if(u.has('lat')&&u.has('lon')){setPos(+u.get('lat'),+u.get('lon'),0,'指定した場所');search(true)}
+else if(navigator.permissions&&navigator.geolocation){navigator.permissions.query({name:'geolocation'}).then(s=>{if(s.state==='granted')locate()}).catch(()=>{})}
+if('serviceWorker' in navigator&&location.protocol==='https:')navigator.serviceWorker.register('sw.js').catch(()=>{});
+}
+</script>
+</body>
+</html>
